@@ -1,0 +1,81 @@
+name: Zbuduj APK sklepu
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'build.gradle', 'settings.gradle', '.github/workflows/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Klucz podpisu (z sekretow repozytorium)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Brak sekretow KEYSTORE_B64 i KEYSTORE_PASSWORD (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > app/release.jks
+
+      - name: Budowanie
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Plik BoxHub.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk BoxHub.apk
+          sha256sum BoxHub.apk
+
+      - name: Wydanie z gotowym APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: BoxHub v${{ github.run_number }}
+          files: BoxHub.apk
+          make_latest: true
+
+      - name: Katalog - nowa wersja sklepu
+        env:
+          RUN: ${{ github.run_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, hashlib, os
+          run = int(os.environ["RUN"]); repo = os.environ["REPO"]
+          vc = run + 10
+          url = f"https://github.com/{repo}/releases/download/v{run}/BoxHub.apk"
+          sha = hashlib.sha256(open("BoxHub.apk", "rb").read()).hexdigest()
+          p = "catalog/catalog.json"
+          c = json.load(open(p, encoding="utf-8"))
+          c["hub"] = {"versionCode": vc, "url": url, "sha256": sha}
+          for a in c.get("apps", []):
+              if a.get("package") == "com.boxnext.hub":
+                  a.update({"versionCode": vc, "versionName": f"3.{vc}", "url": url, "sha256": sha})
+          json.dump(c, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+          PY
+          git config user.name "boxhub-bot"
+          git config user.email "boxhub-bot@users.noreply.github.com"
+          git add catalog/catalog.json
+          git commit -m "Katalog: sklep v${RUN}" || exit 0
+          git pull --rebase origin main
+          git push origin HEAD:main

@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' }
+
+// Numer wersji nadaje GitHub przy każdym budowaniu (1, 2, 3...)
+def vc = (System.getenv("VERSION_CODE") ?: "2").toInteger() + 10
+def ks = file("release.jks")
+def ksPass = System.getenv("KEYSTORE_PASSWORD")
+
+android {
+    namespace 'com.appinfo.hub'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.boxnext.hub'
+        minSdk 21
+        targetSdk 34
+        versionCode vc
+        versionName "3.${vc}"
+    }
+    signingConfigs {
+        release {
+            if (ks.exists() && ksPass) {
+                storeFile ks
+                storeType "pkcs12"
+                storePassword ksPass
+                keyAlias "boxhub"
+                keyPassword ksPass
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (ks.exists() && ksPass) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError false; checkReleaseBuilds false }
+}

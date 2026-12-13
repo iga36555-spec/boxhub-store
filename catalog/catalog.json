@@ -1,0 +1,22 @@
+{
+  "brand": {
+    "name": "BoxHub",
+    "tagline": "Aplikacje na Twój TV",
+    "accent": "#E5484D"
+  },
+  "categories": ["Telewizja", "Filmy i seriale", "VPN", "Narzędzia"],
+  "hub": {},
+  "apps": [
+    {
+      "name": "BoxHub",
+      "package": "com.boxnext.hub",
+      "category": "Narzędzia",
+      "order": 99,
+      "versionCode": 0,
+      "versionName": "",
+      "desc": "Ten sklep. Aktualizuje się sam, gdy pojawi się nowa wersja.",
+      "url": "",
+      "icon": ""
+    }
+  ]
+}
