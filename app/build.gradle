@@ -2,7 +2,7 @@
 plugins { id 'com.android.application' }
 
 // Numer wersji nadaje GitHub przy każdym budowaniu (1, 2, 3...)
-def vc = (System.getenv("VERSION_CODE") ?: "2").toInteger() + 10
+def vc = (System.getenv("VERSION_CODE") ?: "2").toInteger() + 1000
 def ks = file("release.jks")
 def ksPass = System.getenv("KEYSTORE_PASSWORD")
 
@@ -11,11 +11,11 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId 'com.boxhub.store'
+        applicationId 'com.boxnext.hub'
         minSdk 21
         targetSdk 34
         versionCode vc
-        versionName "3.${vc}"
+        versionName "3.${vc - 1000}"
     }
     signingConfigs {
         release {

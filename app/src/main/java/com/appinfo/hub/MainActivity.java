@@ -107,6 +107,7 @@ public class MainActivity extends Activity {
     ImageView logoImage;
     TextView updBadge;
     ActionButton phoneUpdateAll;
+    ActionButton tvUpdateAll;
     FrameLayout overlay;
     JSONObject overlayApp;
     View updatesHeader;
@@ -145,11 +146,7 @@ public class MainActivity extends Activity {
         if (tv) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.addView(buildRail());
-            View div = new View(this);
-            div.setBackgroundColor(LINE);
-            row.addView(div, new LinearLayout.LayoutParams(dp(1), -1));
-            scroll.setPadding(dp(40), dp(26), dp(44), dp(40));
+            scroll.setPadding(dp(56), dp(30), dp(56), dp(40));
             row.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1f));
             root.addView(row, mp());
             content.addView(buildHeaderTv());
@@ -322,10 +319,14 @@ public class MainActivity extends Activity {
         LinearLayout h = new LinearLayout(this);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
-        lp.bottomMargin = dp(22);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
+        lp.bottomMargin = dp(26);
         h.setLayoutParams(lp);
 
+        logoBox = buildLogo(40);
+        LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(dp(40), dp(40));
+        lb.rightMargin = dp(14);
+        h.addView(logoBox, lb);
         brandView = text("", 24, TEXT, true);
         h.addView(brandView);
 
@@ -345,6 +346,26 @@ public class MainActivity extends Activity {
         h.addView(statusDot, dl);
         statusText = text("Łączenie…", 13, MUTED, false);
         h.addView(statusText);
+
+        tvUpdateAll = new ActionButton(this, "Aktualizuj wszystkie", true, accent);
+        tvUpdateAll.setVisibility(View.GONE);
+        tvUpdateAll.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startUpdateAll();
+            }
+        });
+        LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(-2, dp(48));
+        ul.leftMargin = dp(22);
+        h.addView(tvUpdateAll, ul);
+        ActionButton refresh = new ActionButton(this, "Odśwież", false, accent);
+        refresh.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                load();
+            }
+        });
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, dp(48));
+        rl.leftMargin = dp(10);
+        h.addView(refresh, rl);
 
         TextClock clock = new TextClock(this);
         clock.setFormat24Hour("HH:mm");
@@ -440,16 +461,17 @@ public class MainActivity extends Activity {
     void load() {
         showStatus("Ładowanie sklepu…", true, false);
         setStatus("Łączenie…", MUTED);
+        final String mac = Hub.deviceId(this);
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    final JSONObject o = Hub.fetchCatalog();
+                    final JSONObject o = Hub.fetchCatalog(mac, getPackageName());
                     ui.post(new Runnable() {
                         public void run() {
                             applyBrand(o.optJSONObject("brand"));
                             hubEntry = o.optJSONObject("hub");
                             categories = o.optJSONArray("categories");
-                            catalog = o.optJSONArray("apps");
+                            catalog = o.optBoolean("assigned", true) ? o.optJSONArray("apps") : null;
                             if (catalog == null) catalog = new JSONArray();
                             setStatus("Połączono", OK);
                             render();
@@ -472,10 +494,13 @@ public class MainActivity extends Activity {
     /** New version of the store itself: catalog "hub": {"versionCode": 3, "url": "..."} */
     void checkSelfUpdate() {
         if (hubEntry == null || selfUpdateAsked) return;
+        String hp = hubEntry.optString("package", "");
+        if (hp.length() > 0 && !hp.equals(getPackageName())) return;
         long mine = Hub.installedVc(this, getPackageName());
-        int latest = hubEntry.optInt("versionCode", 0);
+        final int latest = hubEntry.optInt("versionCode", 0);
         final String url = hubEntry.optString("url", "");
         if (mine < 0 || latest <= mine || url.length() == 0) return;
+        if (getSharedPreferences("hub", 0).getInt("bad_self_vc", -1) == latest) return;
         selfUpdateAsked = true;
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Nowa wersja sklepu")
@@ -485,9 +510,11 @@ public class MainActivity extends Activity {
                         try {
                             JSONObject me = new JSONObject();
                             me.put("url", url);
-                            me.put("sha256", hubEntry.optString("sha256", ""));
-                            installFromUrl(me, null);
-                            toast("Pobieranie nowej wersji sklepu…");
+                            me.put("package", getPackageName());
+                            me.put("name", brandName);
+                            me.put("versionCode", latest);
+                            setStatus("Pobieranie nowej wersji sklepu…", UPDATE);
+                            installFromUrl(me, null, null);
                         } catch (Exception ignored) {
                         }
                     }
@@ -630,54 +657,56 @@ public class MainActivity extends Activity {
         body.removeAllViews();
         animSeq = 0;
 
-        List<String> cats = categoryOrder();
-        // drop categories with no visible apps
-        List<String> used = new ArrayList<String>();
-        for (String c : cats) if (!appsIn(c).isEmpty()) used.add(c);
-        if (filter != null && !used.contains(filter)) filter = null;
-        buildChips(used);
+        List<String> cats = new ArrayList<String>();
+        for (String c : categoryOrder()) if (!c.equals("Inne") && !appsIn(c).isEmpty()) cats.add(c);
+        if (filter != null && !cats.contains(filter)) filter = null;
+        buildChips(cats);
 
-        List<JSONObject> all = appsIn(filter);
-        List<JSONObject> upd = new ArrayList<JSONObject>();
+        List<JSONObject> upd = new ArrayList<JSONObject>(), fresh = new ArrayList<JSONObject>(), ok = new ArrayList<JSONObject>();
         int totalUpd = 0;
-        for (JSONObject a : appsIn(null)) if (state(a) == 1) totalUpd++;
-        for (JSONObject a : all) if (state(a) == 1) upd.add(a);
+        for (JSONObject a : appsIn(null)) if (!isSelf(a) && state(a) == 1) totalUpd++;
+        for (JSONObject a : appsIn(filter)) {
+            if (isSelf(a)) continue;
+            int st = state(a);
+            if (st == 1) upd.add(a);
+            else if (st == 0) fresh.add(a);
+            else ok.add(a);
+        }
 
-        if (updBadge != null) {
-            updBadge.setText(String.valueOf(totalUpd));
-            updBadge.setVisibility(totalUpd > 0 ? View.VISIBLE : View.GONE);
+        String upLabel = "Aktualizuj wszystkie (" + totalUpd + ")";
+        if (tvUpdateAll != null) {
+            tvUpdateAll.setText(upLabel);
+            tvUpdateAll.setVisibility(totalUpd > 0 ? View.VISIBLE : View.GONE);
         }
         if (phoneUpdateAll != null) {
             phoneUpdateAll.setText("Aktualizuj (" + totalUpd + ")");
             phoneUpdateAll.setVisibility(totalUpd > 0 ? View.VISIBLE : View.GONE);
         }
 
-        if (all.isEmpty()) {
-            showStatus(catalog.length() == 0 ? "Sklep jest jeszcze pusty" : "Brak aplikacji w tej kategorii", false, catalog.length() == 0);
+        int shown = upd.size() + fresh.size() + ok.size();
+        if (shown == 0) {
+            showStatus(catalog.length() == 0 ? "Brak aplikacji dla tego urządzenia" : "Brak aplikacji w tej kategorii", false, catalog.length() == 0);
             return;
         }
+        if (!upd.isEmpty()) addSection("Aktualizacje", upd, true);
+        if (!fresh.isEmpty()) addSection("Polecane dla Ciebie", fresh, false);
+        if (!ok.isEmpty()) addSection("Zainstalowane", ok, false);
 
-        // hero: an app marked "featured", else the first update, else the first app
-        JSONObject featured = null;
-        for (JSONObject a : all) if (a.optBoolean("featured", false)) { featured = a; break; }
-        if (featured == null) for (JSONObject a : upd) if (!isSelf(a)) { featured = a; break; }
-        if (featured == null) for (JSONObject a : all) if (!isSelf(a)) { featured = a; break; }
-        if (featured == null) featured = all.get(0);
-        View hero = heroCard(featured);
-        body.addView(hero);
+        if (overlay == null) focusFirstTile();
+        if (!updatingAll) setStatus(shown + " " + plApps(shown), OK);
+    }
 
-        if (!upd.isEmpty()) addSection("Dostępne aktualizacje", upd, true);
-        if (filter != null) {
-            addSection(filter, all, false);
-        } else {
-            for (String c : used) addSection(c, appsIn(c), false);
+    void focusFirstTile() {
+        for (int i = 0; i < body.getChildCount(); i++) {
+            View v = body.getChildAt(i);
+            if (v instanceof LinearLayout && ((LinearLayout) v).getChildCount() > 0) {
+                View c = ((LinearLayout) v).getChildAt(0);
+                if (c.isFocusable() && c.getTag() != null && "tile".equals(c.getTag())) {
+                    focusLater(c);
+                    return;
+                }
+            }
         }
-
-        if (overlay == null) {
-            View first = hero.findViewWithTag("primary");
-            focusLater(first != null ? first : hero);
-        }
-        if (!updatingAll) setStatus(all.size() + " " + plApps(all.size()) + " w sklepie", OK);
     }
 
     void buildChips(List<String> cats) {
@@ -820,7 +849,7 @@ public class MainActivity extends Activity {
         cl.leftMargin = dp(12);
         head.addView(cnt, cl);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        if (updates && tv && apps.size() > 1) {
+        if (false) {
             ActionButton all = new ActionButton(this, "Aktualizuj wszystkie", false, accent);
             all.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
@@ -889,7 +918,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-1, -2);
         nl.topMargin = dp(12);
         t.addView(name, nl);
-        t.addView(statusRow(a, st));
+        View sr = statusRow(a, st);
+        final TextView stText = (TextView) ((LinearLayout) sr).getChildAt(1);
+        t.addView(sr);
+        t.setTag("tile");
 
         t.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View v, boolean has) {
@@ -900,7 +932,7 @@ public class MainActivity extends Activity {
         });
         t.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                openDetail(a, true);
+                act(a, null, stText);
             }
         });
         t.setOnLongClickListener(new View.OnLongClickListener() {
@@ -959,7 +991,7 @@ public class MainActivity extends Activity {
 
         r.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                openDetail(a, true);
+                act(a, b, null);
             }
         });
         r.setOnLongClickListener(new View.OnLongClickListener() {
@@ -978,7 +1010,7 @@ public class MainActivity extends Activity {
         lp.topMargin = dp(4);
         s.setLayoutParams(lp);
         int c = st == 1 ? UPDATE : (st == 2 ? MUTED : lighten(accent));
-        String label = st == 1 ? "Nowa wersja" : (st == 2 ? "Aktualna" : "Do pobrania");
+        String label = st == 1 ? "Nowa wersja" : (st == 2 ? "Aktualna" : "Pobierz");
         String vn = a.optString("versionName", "");
         if (st == 1 && vn.length() > 0) label = "Nowa wersja " + vn;
         View dot = new View(this);
@@ -1195,7 +1227,7 @@ public class MainActivity extends Activity {
         if (vc >= 0 && vc >= a.optInt("versionCode")) {
             openApp(pkg);
         } else {
-            installFromUrl(a, btn);
+            installFromUrl(a, btn, status);
         }
     }
 
@@ -1209,7 +1241,7 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    final JSONObject o = Hub.fetchCatalog();
+                    final JSONObject o = Hub.fetchCatalog(Hub.deviceId(MainActivity.this), getPackageName());
                     ui.post(new Runnable() {
                         public void run() {
                             hubEntry = o.optJSONObject("hub");
@@ -1255,7 +1287,7 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    void installFromUrl(final JSONObject a, final ActionButton btn) {
+    void installFromUrl(final JSONObject a, final ActionButton btn, final TextView status) {
         final String url = Hub.abs(a.optString("url"));
         final String sha = a.optString("sha256", "").trim().toLowerCase();
         if (btn != null) {
@@ -1271,6 +1303,7 @@ public class MainActivity extends Activity {
                             ui.post(new Runnable() {
                                 public void run() {
                                     if (btn != null) btn.setProgress(pct, "Pobieranie…");
+                                    if (status != null) status.setText("Pobieranie… " + pct + "%");
                                 }
                             });
                         }
@@ -1288,10 +1321,18 @@ public class MainActivity extends Activity {
                                     btn.setEnabled(true);
                                     btn.reset("Aktualizuj");
                                 }
+                                if (status != null) status.setText("Inny podpis");
+                                if (pkg.equals(getPackageName())) {
+                                    getSharedPreferences("hub", 0).edit().putInt("bad_self_vc", a.optInt("versionCode")).apply();
+                                    setStatus("Połączono", OK);
+                                    toast("Plik sklepu w panelu ma inny podpis. Wgraj w panelu BoxHub.apk z GitHuba.");
+                                    return;
+                                }
                                 askReinstall(pkg, a.optString("name", "Aplikacja"), f);
                                 return;
                             }
                             if (btn != null) btn.setProgress(100, "Instalacja…");
+                            if (status != null) status.setText("Instalacja…");
                             getSharedPreferences("hub", 0).edit().putString("installing_pkg", pkg)
                                     .putString("installing_name", a.optString("name", "")).apply();
                             beginInstall(f);
@@ -1304,6 +1345,7 @@ public class MainActivity extends Activity {
                                 btn.setEnabled(true);
                                 btn.reset("Spróbuj ponownie");
                             }
+                            if (status != null) status.setText("Błąd pobierania");
                             toast("checksum".equals(e.getMessage()) ? "Plik uszkodzony – spróbuj ponownie" : "Błąd pobierania");
                             if (updatingAll) {
                                 updatingAll = false;
@@ -1535,7 +1577,7 @@ public class MainActivity extends Activity {
 
     // ---- the old BoxHub (other package / other key) can be removed once
 
-    static final String[] OLD_STORES = {"com.boxnext.hub"};
+    static final String[] OLD_STORES = {"com.boxhub.store"};
 
     void offerRemoveOldStore() {
         if (oldStoreAsked) return;
@@ -1580,7 +1622,7 @@ public class MainActivity extends Activity {
         }
         JSONObject a = queue.remove(0);
         setStatus("Aktualizuję: " + a.optString("name") + "…", UPDATE);
-        installFromUrl(a, null);
+        installFromUrl(a, null, null);
     }
 
     // =====================================================================

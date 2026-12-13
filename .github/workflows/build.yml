@@ -63,29 +63,3 @@ jobs:
           name: BoxHub v${{ github.run_number }}
           files: BoxHub.apk
           make_latest: true
-
-      - name: Katalog - nowa wersja sklepu
-        env:
-          RUN: ${{ github.run_number }}
-          REPO: ${{ github.repository }}
-        run: |
-          python3 - <<'PY'
-          import json, hashlib, os
-          run = int(os.environ["RUN"]); repo = os.environ["REPO"]
-          vc = run + 10
-          url = f"https://github.com/{repo}/releases/download/v{run}/BoxHub.apk"
-          sha = hashlib.sha256(open("BoxHub.apk", "rb").read()).hexdigest()
-          p = "catalog/catalog.json"
-          c = json.load(open(p, encoding="utf-8"))
-          c["hub"] = {"versionCode": vc, "url": url, "sha256": sha}
-          for a in c.get("apps", []):
-              if a.get("package") in ("com.boxhub.store",):
-                  a.update({"versionCode": vc, "versionName": f"3.{vc}", "url": url, "sha256": sha})
-          json.dump(c, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-          PY
-          git config user.name "boxhub-bot"
-          git config user.email "boxhub-bot@users.noreply.github.com"
-          git add catalog/catalog.json
-          git commit -m "Katalog: sklep v${RUN}" || exit 0
-          git pull --rebase origin main
-          git push origin HEAD:main
