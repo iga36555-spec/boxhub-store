@@ -589,6 +589,10 @@ public class MainActivity extends Activity {
         body.addView(box, lp);
     }
 
+    boolean isSelf(JSONObject a) {
+        return getPackageName().equals(a.optString("package"));
+    }
+
     List<String> categoryOrder() {
         LinkedHashSet<String> cats = new LinkedHashSet<String>();
         if (categories != null)
@@ -656,7 +660,9 @@ public class MainActivity extends Activity {
         // hero: an app marked "featured", else the first update, else the first app
         JSONObject featured = null;
         for (JSONObject a : all) if (a.optBoolean("featured", false)) { featured = a; break; }
-        if (featured == null) featured = !upd.isEmpty() ? upd.get(0) : all.get(0);
+        if (featured == null) for (JSONObject a : upd) if (!isSelf(a)) { featured = a; break; }
+        if (featured == null) for (JSONObject a : all) if (!isSelf(a)) { featured = a; break; }
+        if (featured == null) featured = all.get(0);
         View hero = heroCard(featured);
         body.addView(hero);
 
@@ -776,7 +782,7 @@ public class MainActivity extends Activity {
         btns.setOrientation(LinearLayout.HORIZONTAL);
         btns.setClipChildren(false);
         btns.setPadding(0, dp(tv ? 18 : 12), 0, 0);
-        String label = st == 1 ? "Aktualizuj" : (st == 2 ? "Otwórz" : (ctaText.length() > 0 ? ctaText : "Zainstaluj"));
+        String label = st == 1 ? "Aktualizuj" : (st == 2 ? openLabel(a) : (ctaText.length() > 0 ? ctaText : "Zainstaluj"));
         final ActionButton primary = new ActionButton(this, label, true, accent);
         primary.setTag("primary");
         primary.setOnClickListener(new View.OnClickListener() {
@@ -941,7 +947,7 @@ public class MainActivity extends Activity {
         mid.addView(status);
         r.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        String label = st == 1 ? "Aktualizuj" : (st == 2 ? "Otwórz" : "Pobierz");
+        String label = st == 1 ? "Aktualizuj" : (st == 2 ? openLabel(a) : "Pobierz");
         final ActionButton b = new ActionButton(this, label, st != 2, accent);
         b.tp.setTextSize(13 * getResources().getDisplayMetrics().density);
         b.setOnClickListener(new View.OnClickListener() {
@@ -1082,7 +1088,7 @@ public class MainActivity extends Activity {
         LinearLayout btns = new LinearLayout(this);
         btns.setClipChildren(false);
         btns.setPadding(0, dp(18), 0, 0);
-        String label = st == 1 ? "Aktualizuj" : (st == 2 ? "Otwórz" : "Zainstaluj");
+        String label = st == 1 ? "Aktualizuj" : (st == 2 ? openLabel(a) : "Zainstaluj");
         final ActionButton primary = new ActionButton(this, label, true, accent);
         primary.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
@@ -1182,11 +1188,50 @@ public class MainActivity extends Activity {
     void act(JSONObject a, ActionButton btn, TextView status) {
         String pkg = a.optString("package");
         long vc = Hub.installedVc(this, pkg);
+        if (pkg.equals(getPackageName())) {
+            checkStoreUpdateNow();
+            return;
+        }
         if (vc >= 0 && vc >= a.optInt("versionCode")) {
             openApp(pkg);
         } else {
             installFromUrl(a, btn);
         }
+    }
+
+    String openLabel(JSONObject a) {
+        return getPackageName().equals(a.optString("package")) ? "Sprawdź aktualizację" : "Otwórz";
+    }
+
+    /** "Sprawdź aktualizację" on the store's own card: reload the catalog and compare versions. */
+    void checkStoreUpdateNow() {
+        toast("Sprawdzam…");
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    final JSONObject o = Hub.fetchCatalog();
+                    ui.post(new Runnable() {
+                        public void run() {
+                            hubEntry = o.optJSONObject("hub");
+                            long mine = Hub.installedVc(MainActivity.this, getPackageName());
+                            int latest = hubEntry == null ? 0 : hubEntry.optInt("versionCode", 0);
+                            if (latest > mine) {
+                                selfUpdateAsked = false;
+                                checkSelfUpdate();
+                            } else {
+                                toast("Masz najnowszą wersję sklepu");
+                            }
+                        }
+                    });
+                } catch (Exception e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            toast("Brak połączenia z internetem");
+                        }
+                    });
+                }
+            }
+        }).start();
     }
 
     void openApp(String pkg) {
