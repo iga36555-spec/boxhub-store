@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     JSONObject hubEntry;
     JSONArray categories;
     boolean selfUpdateAsked;
+    boolean oldStoreAsked;
     String filter = null; // selected category, null = all
 
     FrameLayout root;
@@ -194,6 +195,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (finishReinstall()) return;
         try {
             SharedPreferences sp = getSharedPreferences("hub", 0);
             String pending = sp.getString("pending_install", null);
@@ -452,6 +454,7 @@ public class MainActivity extends Activity {
                             setStatus("Połączono", OK);
                             render();
                             checkSelfUpdate();
+                            if (!selfUpdateAsked) offerRemoveOldStore();
                         }
                     });
                 } catch (Exception e) {
@@ -1231,9 +1234,21 @@ public class MainActivity extends Activity {
                         f.delete();
                         throw new Exception("checksum");
                     }
+                    final String pkg = a.optString("package", "");
+                    final boolean mismatch = signatureMismatch(f, pkg);
                     ui.post(new Runnable() {
                         public void run() {
+                            if (mismatch) {
+                                if (btn != null) {
+                                    btn.setEnabled(true);
+                                    btn.reset("Aktualizuj");
+                                }
+                                askReinstall(pkg, a.optString("name", "Aplikacja"), f);
+                                return;
+                            }
                             if (btn != null) btn.setProgress(100, "Instalacja…");
+                            getSharedPreferences("hub", 0).edit().putString("installing_pkg", pkg)
+                                    .putString("installing_name", a.optString("name", "")).apply();
                             beginInstall(f);
                         }
                     });
@@ -1363,11 +1378,136 @@ public class MainActivity extends Activity {
             }
             toast("Zainstalowano");
             refresh();
+        } else if ((status == PackageInstaller.STATUS_FAILURE_CONFLICT
+                || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE)
+                && conflictPkg(i) != null) {
+            updatingAll = false;
+            SharedPreferences sp = getSharedPreferences("hub", 0);
+            askReinstall(conflictPkg(i), sp.getString("installing_name", "Aplikacja"),
+                    new File(getCacheDir(), "download.apk"));
         } else if (status != -999) {
             String m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
             toast("Nie zainstalowano" + (m == null ? "" : ": " + m));
             if (updatingAll) updatingAll = false;
             refresh();
+        }
+    }
+
+    // ---- signature conflicts: uninstall the old copy, then install the new one
+
+    String conflictPkg(Intent i) {
+        String p = i.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME);
+        if (p == null || p.length() == 0) p = getSharedPreferences("hub", 0).getString("installing_pkg", null);
+        if (p == null || p.length() == 0 || Hub.installedVc(this, p) < 0) return null;
+        return p;
+    }
+
+    @SuppressWarnings("deprecation")
+    android.content.pm.Signature[] signers(android.content.pm.PackageInfo pi) {
+        if (pi == null) return null;
+        if (Build.VERSION.SDK_INT >= 28) {
+            if (pi.signingInfo == null) return null;
+            return pi.signingInfo.getApkContentsSigners();
+        }
+        return pi.signatures;
+    }
+
+    /** True when the downloaded APK is signed with a different key than the installed copy. */
+    @SuppressWarnings("deprecation")
+    boolean signatureMismatch(File apk, String pkg) {
+        try {
+            if (pkg == null || pkg.length() == 0 || Hub.installedVc(this, pkg) < 0) return false;
+            android.content.pm.PackageManager pm = getPackageManager();
+            int flag = Build.VERSION.SDK_INT >= 28
+                    ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                    : android.content.pm.PackageManager.GET_SIGNATURES;
+            android.content.pm.Signature[] have = signers(pm.getPackageInfo(pkg, flag));
+            android.content.pm.Signature[] got = signers(pm.getPackageArchiveInfo(apk.getAbsolutePath(), flag));
+            if (have == null || got == null || have.length == 0 || got.length == 0) return false;
+            java.util.HashSet<android.content.pm.Signature> a = new java.util.HashSet<android.content.pm.Signature>(java.util.Arrays.asList(have));
+            java.util.HashSet<android.content.pm.Signature> b = new java.util.HashSet<android.content.pm.Signature>(java.util.Arrays.asList(got));
+            return !a.equals(b);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    void askReinstall(final String pkg, String name, final File apk) {
+        if (pkg == null || !apk.exists()) {
+            toast("Nie zainstalowano: inna wersja jest już na urządzeniu");
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Podmiana: " + name)
+                .setMessage("Ta aplikacja była zainstalowana z innego źródła, więc Android nie pozwala jej nadpisać.\n\n"
+                        + "Sklep odinstaluje starą wersję i od razu zainstaluje nową. Zapisane w niej ustawienia i logowanie trzeba będzie podać ponownie.")
+                .setPositiveButton("Podmień", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        try {
+                            File keep = new File(getCacheDir(), "reinstall.apk");
+                            copy(apk, keep);
+                            getSharedPreferences("hub", 0).edit()
+                                    .putString("reinstall_pkg", pkg)
+                                    .putString("reinstall_apk", keep.getAbsolutePath()).apply();
+                            startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)));
+                        } catch (Exception e) {
+                            toast("Nie można odinstalować");
+                        }
+                    }
+                })
+                .setNegativeButton("Anuluj", null)
+                .show();
+    }
+
+    /** Called on return from the system uninstall screen. */
+    boolean finishReinstall() {
+        SharedPreferences sp = getSharedPreferences("hub", 0);
+        String pkg = sp.getString("reinstall_pkg", null);
+        String path = sp.getString("reinstall_apk", null);
+        if (pkg == null || path == null) return false;
+        sp.edit().remove("reinstall_pkg").remove("reinstall_apk").apply();
+        if (Hub.installedVc(this, pkg) >= 0) {
+            toast("Podmiana anulowana");
+            return false;
+        }
+        File f = new File(path);
+        if (!f.exists()) return false;
+        sp.edit().putString("installing_pkg", pkg).apply();
+        toast("Instaluję nową wersję…");
+        beginInstall(f);
+        return true;
+    }
+
+    static void copy(File from, File to) throws Exception {
+        FileInputStream in = new FileInputStream(from);
+        FileOutputStream out = new FileOutputStream(to);
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close();
+        out.close();
+    }
+
+    // ---- the old BoxHub (other package / other key) can be removed once
+
+    static final String[] OLD_STORES = {"com.boxnext.hub"};
+
+    void offerRemoveOldStore() {
+        if (oldStoreAsked) return;
+        for (final String old : OLD_STORES) {
+            if (old.equals(getPackageName()) || Hub.installedVc(this, old) < 0) continue;
+            oldStoreAsked = true;
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Stara wersja BoxHub")
+                    .setMessage("Na urządzeniu jest jeszcze poprzedni BoxHub. Nowy sklep działa bez niego. Usunąć starą wersję?")
+                    .setPositiveButton("Usuń", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int w) {
+                            uninstall(old);
+                        }
+                    })
+                    .setNegativeButton("Nie teraz", null)
+                    .show();
+            return;
         }
     }
 

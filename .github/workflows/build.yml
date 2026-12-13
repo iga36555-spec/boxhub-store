@@ -79,7 +79,7 @@ jobs:
           c = json.load(open(p, encoding="utf-8"))
           c["hub"] = {"versionCode": vc, "url": url, "sha256": sha}
           for a in c.get("apps", []):
-              if a.get("package") == "com.boxnext.hub":
+              if a.get("package") in ("com.boxhub.store",):
                   a.update({"versionCode": vc, "versionName": f"3.{vc}", "url": url, "sha256": sha})
           json.dump(c, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
           PY
