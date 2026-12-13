@@ -33,13 +33,23 @@ jobs:
             echo "::error::Brak sekretow KEYSTORE_B64 i KEYSTORE_PASSWORD (Settings > Secrets and variables > Actions)."
             exit 1
           fi
-          echo "$KEYSTORE_B64" | base64 -d > app/release.jks
+          printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > app/release.jks || { echo "::error::Sekret KEYSTORE_B64 jest uszkodzony - wklej go ponownie (cala linijka)."; exit 1; }
+          PW=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d ' \r\n\t')
+          echo "::add-mask::$PW"
+          keytool -list -keystore app/release.jks -storetype PKCS12 -storepass "$PW" >/dev/null 2>&1 || { echo "::error::Haslo KEYSTORE_PASSWORD nie pasuje do klucza - wklej je ponownie."; exit 1; }
+          echo "KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          echo "Klucz OK"
 
       - name: Budowanie
         env:
           VERSION_CODE: ${{ github.run_number }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon 2>&1 | tee build.log || {
+            msg=$(grep -E "error:|What went wrong|FAILURE|> |Exception" build.log | head -25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Blad budowania::$msg"
+            exit 1
+          }
 
       - name: Plik BoxHub.apk
         run: |
