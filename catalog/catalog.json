@@ -4,19 +4,29 @@
     "tagline": "Aplikacje na Twój TV",
     "accent": "#E5484D"
   },
-  "categories": ["Telewizja", "Filmy i seriale", "VPN", "Narzędzia"],
-  "hub": {},
+  "categories": [
+    "Telewizja",
+    "Filmy i seriale",
+    "VPN",
+    "Narzędzia"
+  ],
+  "hub": {
+    "versionCode": 13,
+    "url": "https://github.com/iga36555-spec/boxhub-store/releases/download/v3/BoxHub.apk",
+    "sha256": "3e3dd68193afc468bf0bd164d289a21f18581d61150cdc539f33d23112a1af2e"
+  },
   "apps": [
     {
       "name": "BoxHub",
       "package": "com.boxnext.hub",
       "category": "Narzędzia",
       "order": 99,
-      "versionCode": 0,
-      "versionName": "",
+      "versionCode": 13,
+      "versionName": "3.13",
       "desc": "Ten sklep. Aktualizuje się sam, gdy pojawi się nowa wersja.",
-      "url": "",
-      "icon": ""
+      "url": "https://github.com/iga36555-spec/boxhub-store/releases/download/v3/BoxHub.apk",
+      "icon": "",
+      "sha256": "3e3dd68193afc468bf0bd164d289a21f18581d61150cdc539f33d23112a1af2e"
     }
   ]
 }
