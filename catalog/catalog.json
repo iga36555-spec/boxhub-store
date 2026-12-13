@@ -11,9 +11,9 @@
     "Narzędzia"
   ],
   "hub": {
-    "versionCode": 14,
-    "url": "https://github.com/iga36555-spec/boxhub-store/releases/download/v4/BoxHub.apk",
-    "sha256": "4af4d98dbd34eb09ec99e83c4fb7adc3e95febe2336318dfce2c9916394039e9"
+    "versionCode": 15,
+    "url": "https://github.com/iga36555-spec/boxhub-store/releases/download/v5/BoxHub.apk",
+    "sha256": "74774cf66ac97b9d08b3b0fc90847171c173c219a7fc2e1f6fff449a34c8ba62"
   },
   "apps": [
     {
@@ -21,12 +21,12 @@
       "package": "com.boxhub.store",
       "category": "Narzędzia",
       "order": 99,
-      "versionCode": 14,
-      "versionName": "3.14",
+      "versionCode": 15,
+      "versionName": "3.15",
       "desc": "Ten sklep. Aktualizuje się sam, gdy pojawi się nowa wersja.",
-      "url": "https://github.com/iga36555-spec/boxhub-store/releases/download/v4/BoxHub.apk",
+      "url": "https://github.com/iga36555-spec/boxhub-store/releases/download/v5/BoxHub.apk",
       "icon": "",
-      "sha256": "4af4d98dbd34eb09ec99e83c4fb7adc3e95febe2336318dfce2c9916394039e9"
+      "sha256": "74774cf66ac97b9d08b3b0fc90847171c173c219a7fc2e1f6fff449a34c8ba62"
     }
   ]
 }
