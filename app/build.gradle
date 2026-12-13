@@ -1,3 +1,4 @@
+// Sklep BoxHub - budowany automatycznie przez GitHub Actions
 plugins { id 'com.android.application' }
 
 // Numer wersji nadaje GitHub przy każdym budowaniu (1, 2, 3...)
